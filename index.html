@@ -1,0 +1,944 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>情報伝搬シミュレーション</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&family=JetBrains+Mono:wght@400;600&display=swap');
+
+  :root {
+    --bg-primary: #0a0f1a;
+    --bg-secondary: #111827;
+    --bg-card: #1a2236;
+    --border: #2a3654;
+    --text-primary: #e8ecf4;
+    --text-secondary: #8b98b4;
+    --accent: #f97316;
+    --accent-glow: rgba(249, 115, 22, 0.3);
+    --susceptible: #3b82f6;
+    --infected: #ef4444;
+    --infected-glow: rgba(239, 68, 68, 0.5);
+    --newly-infected: #f97316;
+    --edge-default: #374868;
+    --edge-active: #f97316;
+    --success: #22c55e;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: 'Noto Sans JP', sans-serif;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* ─── Header ─── */
+  .header {
+    padding: 24px 40px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    background: linear-gradient(180deg, rgba(249,115,22,0.05) 0%, transparent 100%);
+  }
+
+  .header-icon {
+    width: 40px; height: 40px;
+    background: var(--accent);
+    border-radius: 10px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 20px;
+    box-shadow: 0 0 20px var(--accent-glow);
+  }
+
+  .header h1 {
+    font-size: 22px; font-weight: 700;
+    letter-spacing: 0.5px;
+  }
+
+  .header h1 span { color: var(--accent); }
+
+  /* ─── Main Layout ─── */
+  .main {
+    display: grid;
+    grid-template-columns: 340px 1fr;
+    gap: 0;
+    height: calc(100vh - 89px);
+  }
+
+  /* ─── Sidebar ─── */
+  .sidebar {
+    background: var(--bg-secondary);
+    border-right: 1px solid var(--border);
+    padding: 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    overflow-y: auto;
+  }
+
+  .panel {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 20px;
+  }
+
+  .panel-title {
+    font-size: 12px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 1.5px;
+    color: var(--text-secondary);
+    margin-bottom: 16px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .panel-title::before {
+    content: '';
+    display: inline-block;
+    width: 3px; height: 14px;
+    background: var(--accent);
+    border-radius: 2px;
+  }
+
+  /* ─── File Upload ─── */
+  .upload-zone {
+    border: 2px dashed var(--border);
+    border-radius: 10px;
+    padding: 24px;
+    text-align: center;
+    cursor: pointer;
+    transition: all 0.3s ease;
+    position: relative;
+  }
+
+  .upload-zone:hover, .upload-zone.dragover {
+    border-color: var(--accent);
+    background: rgba(249, 115, 22, 0.05);
+  }
+
+  .upload-zone.loaded {
+    border-color: var(--success);
+    border-style: solid;
+    background: rgba(34, 197, 94, 0.05);
+  }
+
+  .upload-icon {
+    font-size: 32px;
+    margin-bottom: 8px;
+    opacity: 0.6;
+  }
+
+  .upload-text {
+    font-size: 13px;
+    color: var(--text-secondary);
+    line-height: 1.6;
+  }
+
+  .upload-text strong {
+    color: var(--accent);
+    display: block;
+    font-size: 14px;
+    margin-bottom: 4px;
+  }
+
+  .file-name {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 13px;
+    color: var(--success);
+    margin-top: 8px;
+  }
+
+  #file-input { display: none; }
+
+  /* ─── Controls ─── */
+  .control-group {
+    margin-bottom: 14px;
+  }
+
+  .control-group:last-child { margin-bottom: 0; }
+
+  .control-label {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--text-secondary);
+    margin-bottom: 6px;
+    display: block;
+  }
+
+  .control-select, .control-input {
+    width: 100%;
+    background: var(--bg-primary);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 14px;
+    color: var(--text-primary);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 14px;
+    outline: none;
+    transition: border-color 0.2s;
+    appearance: none;
+  }
+
+  .control-select:focus, .control-input:focus {
+    border-color: var(--accent);
+  }
+
+  .select-wrapper {
+    position: relative;
+  }
+
+  .select-wrapper::after {
+    content: '▾';
+    position: absolute;
+    right: 14px; top: 50%;
+    transform: translateY(-50%);
+    color: var(--text-secondary);
+    pointer-events: none;
+    font-size: 12px;
+  }
+
+  .slider-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .slider-row input[type="range"] {
+    flex: 1;
+    -webkit-appearance: none;
+    height: 6px;
+    background: var(--border);
+    border-radius: 3px;
+    outline: none;
+  }
+
+  .slider-row input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 18px; height: 18px;
+    background: var(--accent);
+    border-radius: 50%;
+    cursor: pointer;
+    box-shadow: 0 0 8px var(--accent-glow);
+  }
+
+  .slider-value {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--accent);
+    min-width: 40px;
+    text-align: right;
+  }
+
+  /* ─── Execute Button ─── */
+  .btn-execute {
+    width: 100%;
+    padding: 16px;
+    background: linear-gradient(135deg, var(--accent), #ea580c);
+    border: none;
+    border-radius: 12px;
+    color: white;
+    font-family: 'Noto Sans JP', sans-serif;
+    font-size: 16px;
+    font-weight: 700;
+    letter-spacing: 2px;
+    cursor: pointer;
+    transition: all 0.3s ease;
+    box-shadow: 0 4px 20px var(--accent-glow);
+    position: relative;
+    overflow: hidden;
+  }
+
+  .btn-execute:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 6px 30px rgba(249, 115, 22, 0.5);
+  }
+
+  .btn-execute:active {
+    transform: translateY(0);
+  }
+
+  .btn-execute:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+    transform: none;
+    box-shadow: none;
+  }
+
+  /* ─── Playback Controls ─── */
+  .playback {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .playback-btn {
+    width: 40px; height: 40px;
+    background: var(--bg-primary);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    color: var(--text-primary);
+    font-size: 16px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.2s;
+  }
+
+  .playback-btn:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+
+  .playback-btn.active {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: white;
+  }
+
+  .day-display {
+    flex: 1;
+    text-align: center;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 14px;
+    font-weight: 600;
+  }
+
+  .day-display span { color: var(--accent); }
+
+  /* ─── Stats ─── */
+  .stats-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+
+  .stat-card {
+    background: var(--bg-primary);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px;
+    text-align: center;
+  }
+
+  .stat-value {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 22px;
+    font-weight: 600;
+    color: var(--accent);
+  }
+
+  .stat-label {
+    font-size: 11px;
+    color: var(--text-secondary);
+    margin-top: 2px;
+  }
+
+  /* ─── Graph Area ─── */
+  .graph-area {
+    position: relative;
+    background: var(--bg-primary);
+    overflow: hidden;
+  }
+
+  .graph-area svg {
+    width: 100%;
+    height: 100%;
+  }
+
+  .graph-watermark {
+    position: absolute;
+    bottom: 20px;
+    right: 24px;
+    font-size: 12px;
+    color: var(--border);
+    font-family: 'JetBrains Mono', monospace;
+    pointer-events: none;
+  }
+
+  /* ─── SVG Styles ─── */
+  .edge {
+    stroke: var(--edge-default);
+    stroke-width: 1.5;
+    stroke-opacity: 0.6;
+    transition: stroke 0.5s ease, stroke-width 0.5s ease, stroke-opacity 0.5s ease;
+  }
+
+  .edge.active {
+    stroke: var(--edge-active);
+    stroke-width: 3;
+    stroke-opacity: 1;
+    filter: drop-shadow(0 0 4px var(--accent-glow));
+  }
+
+  .node-circle {
+    stroke: rgba(255,255,255,0.15);
+    stroke-width: 2;
+    transition: fill 0.5s ease, r 0.3s ease;
+    cursor: grab;
+  }
+
+  .node-circle:hover {
+    stroke: white;
+    stroke-width: 3;
+  }
+
+  .node-circle.susceptible { fill: var(--susceptible); }
+  .node-circle.infected { fill: var(--infected); }
+  .node-circle.newly-infected {
+    fill: var(--newly-infected);
+    filter: drop-shadow(0 0 8px var(--accent-glow));
+  }
+
+  .node-label {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+    font-weight: 600;
+    fill: white;
+    text-anchor: middle;
+    dominant-baseline: central;
+    pointer-events: none;
+    user-select: none;
+  }
+
+  /* ─── Legend ─── */
+  .legend {
+    position: absolute;
+    top: 16px; left: 16px;
+    background: rgba(26, 34, 54, 0.9);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px 18px;
+    display: flex;
+    gap: 20px;
+    backdrop-filter: blur(8px);
+  }
+
+  .legend-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--text-secondary);
+  }
+
+  .legend-dot {
+    width: 12px; height: 12px;
+    border-radius: 50%;
+  }
+
+  /* ─── Empty State ─── */
+  .empty-state {
+    position: absolute;
+    top: 50%; left: 50%;
+    transform: translate(-50%, -50%);
+    text-align: center;
+    color: var(--text-secondary);
+  }
+
+  .empty-state .icon {
+    font-size: 64px;
+    opacity: 0.2;
+    margin-bottom: 16px;
+  }
+
+  .empty-state p {
+    font-size: 15px;
+    line-height: 1.8;
+  }
+
+  /* ─── Timeline bar ─── */
+  .timeline-bar {
+    width: 100%;
+    height: 4px;
+    background: var(--border);
+    border-radius: 2px;
+    margin-top: 8px;
+    overflow: hidden;
+  }
+
+  .timeline-progress {
+    height: 100%;
+    background: var(--accent);
+    border-radius: 2px;
+    transition: width 0.3s ease;
+  }
+
+  /* pulse animation for newly infected */
+  @keyframes pulse {
+    0% { filter: drop-shadow(0 0 4px var(--infected-glow)); }
+    50% { filter: drop-shadow(0 0 16px var(--infected-glow)); }
+    100% { filter: drop-shadow(0 0 4px var(--infected-glow)); }
+  }
+
+  .node-circle.newly-infected {
+    animation: pulse 1s ease-in-out infinite;
+  }
+
+  /* ─── Responsive ─── */
+  @media (max-width: 900px) {
+    .main {
+      grid-template-columns: 1fr;
+      grid-template-rows: auto 1fr;
+    }
+    .sidebar {
+      max-height: 40vh;
+      overflow-y: auto;
+    }
+  }
+</style>
+</head>
+<body>
+
+<!-- Header -->
+<div class="header">
+  <div class="header-icon">🔗</div>
+  <h1>情報伝搬<span>シミュレーション</span></h1>
+</div>
+
+<div class="main">
+  <!-- Sidebar -->
+  <div class="sidebar">
+
+    <!-- File Upload -->
+    <div class="panel">
+      <div class="panel-title">ファイル読込</div>
+      <div class="upload-zone" id="upload-zone">
+        <div class="upload-icon">📄</div>
+        <div class="upload-text">
+          <strong>クリックしてファイルを選択</strong>
+          隣接行列 (TSV/CSV) をアップロード
+        </div>
+        <div class="file-name" id="file-name"></div>
+      </div>
+      <input type="file" id="file-input" accept=".csv,.tsv,.txt">
+    </div>
+
+    <!-- Parameters -->
+    <div class="panel">
+      <div class="panel-title">パラメータ設定</div>
+
+      <div class="control-group">
+        <label class="control-label">開始ノード</label>
+        <div class="select-wrapper">
+          <select class="control-select" id="start-node" disabled>
+            <option value="">-- ファイルを読み込んでください --</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="control-group">
+        <label class="control-label">伝搬確率</label>
+        <div class="slider-row">
+          <input type="range" id="probability" min="0" max="100" value="30">
+          <span class="slider-value" id="prob-display">0.30</span>
+        </div>
+      </div>
+
+      <div class="control-group">
+        <label class="control-label">何日後</label>
+        <div class="slider-row">
+          <input type="range" id="days" min="1" max="30" value="5">
+          <span class="slider-value" id="days-display">5</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Execute Button -->
+    <button class="btn-execute" id="btn-execute" disabled>▶ 実 行</button>
+
+    <!-- Playback -->
+    <div class="panel" id="playback-panel" style="display:none;">
+      <div class="panel-title">再生コントロール</div>
+      <div class="playback">
+        <button class="playback-btn" id="btn-prev" title="前の日">⏮</button>
+        <button class="playback-btn" id="btn-play" title="再生/停止">▶</button>
+        <button class="playback-btn" id="btn-next" title="次の日">⏭</button>
+        <div class="day-display">Day <span id="current-day">0</span> / <span id="total-days">0</span></div>
+      </div>
+      <div class="timeline-bar">
+        <div class="timeline-progress" id="timeline-progress"></div>
+      </div>
+    </div>
+
+    <!-- Stats -->
+    <div class="panel" id="stats-panel" style="display:none;">
+      <div class="panel-title">統計情報</div>
+      <div class="stats-grid">
+        <div class="stat-card">
+          <div class="stat-value" id="stat-infected">0</div>
+          <div class="stat-label">感染ノード</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-value" id="stat-total">0</div>
+          <div class="stat-label">総ノード数</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-value" id="stat-new">0</div>
+          <div class="stat-label">新規感染</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-value" id="stat-rate">0%</div>
+          <div class="stat-label">感染率</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Graph Area -->
+  <div class="graph-area" id="graph-area">
+    <div class="empty-state" id="empty-state">
+      <div class="icon">🌐</div>
+      <p>隣接行列ファイルをアップロードして<br>ネットワーク図を表示しましょう</p>
+    </div>
+    <div class="legend" id="legend" style="display:none;">
+      <div class="legend-item">
+        <div class="legend-dot" style="background:var(--susceptible)"></div>
+        未感染
+      </div>
+      <div class="legend-item">
+        <div class="legend-dot" style="background:var(--infected)"></div>
+        感染済み
+      </div>
+      <div class="legend-item">
+        <div class="legend-dot" style="background:var(--newly-infected)"></div>
+        新規感染
+      </div>
+    </div>
+    <div class="graph-watermark">Network Propagation Simulator</div>
+  </div>
+</div>
+
+<script>
+// ===== State =====
+let graphData = null;      // { nodes, edges, node_names }
+let simResult = null;      // { history, total_days, ... }
+let currentDay = 0;
+let playInterval = null;
+let simulation = null;     // D3 force simulation
+
+// ===== DOM =====
+const uploadZone = document.getElementById('upload-zone');
+const fileInput = document.getElementById('file-input');
+const fileNameEl = document.getElementById('file-name');
+const startNodeSelect = document.getElementById('start-node');
+const probSlider = document.getElementById('probability');
+const probDisplay = document.getElementById('prob-display');
+const daysSlider = document.getElementById('days');
+const daysDisplay = document.getElementById('days-display');
+const btnExecute = document.getElementById('btn-execute');
+const graphArea = document.getElementById('graph-area');
+const emptyState = document.getElementById('empty-state');
+const legendEl = document.getElementById('legend');
+
+// ===== File Upload =====
+uploadZone.addEventListener('click', () => fileInput.click());
+uploadZone.addEventListener('dragover', e => { e.preventDefault(); uploadZone.classList.add('dragover'); });
+uploadZone.addEventListener('dragleave', () => uploadZone.classList.remove('dragover'));
+uploadZone.addEventListener('drop', e => {
+  e.preventDefault();
+  uploadZone.classList.remove('dragover');
+  if (e.dataTransfer.files.length > 0) {
+    fileInput.files = e.dataTransfer.files;
+    handleFileUpload(e.dataTransfer.files[0]);
+  }
+});
+fileInput.addEventListener('change', () => {
+  if (fileInput.files.length > 0) handleFileUpload(fileInput.files[0]);
+});
+
+async function handleFileUpload(file) {
+  const formData = new FormData();
+  formData.append('file', file);
+
+  try {
+    const resp = await fetch('/api/parse_csv', { method: 'POST', body: formData });
+    const data = await resp.json();
+    if (data.error) { alert(data.error); return; }
+
+    graphData = data;
+    fileNameEl.textContent = file.name;
+    uploadZone.classList.add('loaded');
+
+    // Populate start node select
+    startNodeSelect.innerHTML = '';
+    data.node_names.forEach(n => {
+      const opt = document.createElement('option');
+      opt.value = n; opt.textContent = `ノード ${n}`;
+      startNodeSelect.appendChild(opt);
+    });
+    startNodeSelect.disabled = false;
+    btnExecute.disabled = false;
+
+    // Reset sim
+    simResult = null;
+    document.getElementById('playback-panel').style.display = 'none';
+    document.getElementById('stats-panel').style.display = 'none';
+
+    drawGraph(data);
+  } catch (err) {
+    alert('エラー: ' + err.message);
+  }
+}
+
+// ===== Sliders =====
+probSlider.addEventListener('input', () => {
+  probDisplay.textContent = (probSlider.value / 100).toFixed(2);
+});
+daysSlider.addEventListener('input', () => {
+  daysDisplay.textContent = daysSlider.value;
+});
+
+// ===== Draw Graph =====
+function drawGraph(data) {
+  emptyState.style.display = 'none';
+  legendEl.style.display = 'flex';
+
+  // Clear existing SVG
+  d3.select('#graph-area svg').remove();
+
+  const rect = graphArea.getBoundingClientRect();
+  const width = rect.width;
+  const height = rect.height;
+
+  const svg = d3.select('#graph-area')
+    .insert('svg', ':first-child')
+    .attr('width', width)
+    .attr('height', height);
+
+  // Zoom
+  const g = svg.append('g');
+  const zoom = d3.zoom()
+    .scaleExtent([0.3, 5])
+    .on('zoom', (e) => g.attr('transform', e.transform));
+  svg.call(zoom);
+
+  // Scale node positions to fit
+  const margin = 80;
+  const xExtent = d3.extent(data.nodes, d => d.x);
+  const yExtent = d3.extent(data.nodes, d => d.y);
+  const xScale = d3.scaleLinear().domain(xExtent).range([margin, width - margin]);
+  const yScale = d3.scaleLinear().domain(yExtent).range([margin, height - margin]);
+
+  // Prepare data with scaled positions
+  const nodes = data.nodes.map(d => ({
+    ...d,
+    fx: null, fy: null,
+    x: xScale(d.x),
+    y: yScale(d.y)
+  }));
+
+  const nodeMap = {};
+  nodes.forEach(n => nodeMap[n.id] = n);
+
+  const edges = data.edges.map(d => ({
+    source: nodeMap[d.source],
+    target: nodeMap[d.target],
+    sourceId: d.source,
+    targetId: d.target
+  }));
+
+  // Draw edges
+  const edgeElements = g.selectAll('.edge')
+    .data(edges)
+    .join('line')
+    .attr('class', 'edge')
+    .attr('x1', d => d.source.x)
+    .attr('y1', d => d.source.y)
+    .attr('x2', d => d.target.x)
+    .attr('y2', d => d.target.y);
+
+  // Draw nodes
+  const nodeGroups = g.selectAll('.node-group')
+    .data(nodes)
+    .join('g')
+    .attr('class', 'node-group')
+    .attr('transform', d => `translate(${d.x},${d.y})`);
+
+  nodeGroups.append('circle')
+    .attr('class', 'node-circle susceptible')
+    .attr('r', 18);
+
+  nodeGroups.append('text')
+    .attr('class', 'node-label')
+    .text(d => d.id);
+
+  // Drag behavior
+  const drag = d3.drag()
+    .on('start', function(e, d) {
+      d3.select(this).select('.node-circle').style('cursor', 'grabbing');
+    })
+    .on('drag', function(e, d) {
+      d.x = e.x;
+      d.y = e.y;
+      d3.select(this).attr('transform', `translate(${d.x},${d.y})`);
+      edgeElements
+        .attr('x1', d => d.source.x)
+        .attr('y1', d => d.source.y)
+        .attr('x2', d => d.target.x)
+        .attr('y2', d => d.target.y);
+    })
+    .on('end', function(e, d) {
+      d3.select(this).select('.node-circle').style('cursor', 'grab');
+    });
+
+  nodeGroups.call(drag);
+
+  // Store references for later updates
+  graphArea._edgeElements = edgeElements;
+  graphArea._nodeGroups = nodeGroups;
+  graphArea._edges = edges;
+}
+
+// ===== Simulation =====
+btnExecute.addEventListener('click', async () => {
+  if (!graphData) return;
+
+  const params = {
+    nodes: graphData.nodes,
+    edges: graphData.edges,
+    start_node: startNodeSelect.value,
+    probability: probSlider.value / 100,
+    days: parseInt(daysSlider.value)
+  };
+
+  try {
+    btnExecute.disabled = true;
+    btnExecute.textContent = '⏳ 実行中...';
+
+    const resp = await fetch('/api/simulate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params)
+    });
+    const data = await resp.json();
+    if (data.error) { alert(data.error); return; }
+
+    simResult = data;
+    currentDay = 0;
+
+    // Show playback & stats
+    document.getElementById('playback-panel').style.display = 'block';
+    document.getElementById('stats-panel').style.display = 'block';
+    document.getElementById('total-days').textContent = data.total_days;
+    document.getElementById('stat-total').textContent = data.total_nodes;
+
+    updateVisualization(0);
+    // Auto-play
+    startAutoPlay();
+
+  } catch (err) {
+    alert('シミュレーションエラー: ' + err.message);
+  } finally {
+    btnExecute.disabled = false;
+    btnExecute.textContent = '▶ 実 行';
+  }
+});
+
+function updateVisualization(day) {
+  if (!simResult) return;
+  currentDay = day;
+
+  const step = simResult.history[day];
+  if (!step) return;
+
+  const infected = new Set(step.infected);
+  const newlyInfected = new Set(step.newly_infected);
+  const propEdges = step.propagation_edges || [];
+
+  // Update nodes
+  graphArea._nodeGroups.select('.node-circle')
+    .attr('class', d => {
+      if (newlyInfected.has(d.id)) return 'node-circle newly-infected';
+      if (infected.has(d.id)) return 'node-circle infected';
+      return 'node-circle susceptible';
+    })
+    .attr('r', d => newlyInfected.has(d.id) ? 22 : 18);
+
+  // Update edges
+  const activeEdges = new Set();
+  propEdges.forEach(e => {
+    activeEdges.add(`${e.source}-${e.target}`);
+    activeEdges.add(`${e.target}-${e.source}`);
+  });
+
+  graphArea._edgeElements
+    .attr('class', d => {
+      const key = `${d.sourceId}-${d.targetId}`;
+      const keyR = `${d.targetId}-${d.sourceId}`;
+      return (activeEdges.has(key) || activeEdges.has(keyR)) ? 'edge active' : 'edge';
+    });
+
+  // Update UI
+  document.getElementById('current-day').textContent = day;
+  document.getElementById('stat-infected').textContent = step.infected.length;
+  document.getElementById('stat-new').textContent = step.newly_infected.length;
+  const rate = simResult.total_nodes > 0
+    ? ((step.infected.length / simResult.total_nodes) * 100).toFixed(1)
+    : 0;
+  document.getElementById('stat-rate').textContent = rate + '%';
+
+  // Timeline
+  const progress = simResult.total_days > 0 ? (day / simResult.total_days) * 100 : 0;
+  document.getElementById('timeline-progress').style.width = progress + '%';
+}
+
+// ===== Playback Controls =====
+function startAutoPlay() {
+  stopAutoPlay();
+  document.getElementById('btn-play').textContent = '⏸';
+  document.getElementById('btn-play').classList.add('active');
+
+  playInterval = setInterval(() => {
+    if (currentDay >= simResult.total_days) {
+      stopAutoPlay();
+      return;
+    }
+    currentDay++;
+    updateVisualization(currentDay);
+  }, 1000);
+}
+
+function stopAutoPlay() {
+  if (playInterval) clearInterval(playInterval);
+  playInterval = null;
+  document.getElementById('btn-play').textContent = '▶';
+  document.getElementById('btn-play').classList.remove('active');
+}
+
+document.getElementById('btn-play').addEventListener('click', () => {
+  if (playInterval) {
+    stopAutoPlay();
+  } else {
+    if (currentDay >= simResult.total_days) currentDay = 0;
+    startAutoPlay();
+  }
+});
+
+document.getElementById('btn-prev').addEventListener('click', () => {
+  stopAutoPlay();
+  if (currentDay > 0) updateVisualization(currentDay - 1);
+});
+
+document.getElementById('btn-next').addEventListener('click', () => {
+  stopAutoPlay();
+  if (simResult && currentDay < simResult.total_days) updateVisualization(currentDay + 1);
+});
+
+// ===== Window resize =====
+window.addEventListener('resize', () => {
+  if (graphData) drawGraph(graphData);
+});
+</script>
+</body>
+</html>
