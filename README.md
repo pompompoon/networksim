@@ -1,6 +1,8 @@
 # 情報伝搬シミュレーション Webアプリ
 
 ネットワーク（グラフ）上の情報伝搬をシミュレーションし、D3.jsで可視化するWebアプリケーションです。
+<img width="611" height="395" alt="image" src="https://github.com/user-attachments/assets/23e9a1c8-5197-4f1c-82a3-541826248557" />
+
 
 ## 機能
 
